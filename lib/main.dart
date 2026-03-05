@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'services/auth_service.dart';
 import 'services/firestore_service.dart';
+import 'providers/language_provider.dart';
 import 'screens/auth_gate.dart';
 import 'theme/app_theme.dart';
 
@@ -31,26 +32,59 @@ class InnerLightApp extends StatelessWidget {
         Provider<FirestoreService>(
           create: (_) => FirestoreService(),
         ),
+        ChangeNotifierProvider<LanguageProvider>(
+          create: (_) => LanguageProvider(),
+        ),
       ],
-      child: MaterialApp(
-        title: 'InnerLight',
-        theme: AppTheme.lightTheme,
-        localizationsDelegates: [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: const [
-          Locale('en'),
-          Locale('fr'),
-          Locale('es'),
-          Locale('de'),
-          Locale('ar'),
-        ],
-        home: const AuthGate(),
-        debugShowCheckedModeBanner: false,
+      child: Consumer<LanguageProvider>(
+        builder: (context, languageProvider, _) {
+          return MaterialApp(
+            title: 'InnerLight',
+            theme: AppTheme.lightTheme,
+            locale: languageProvider.locale,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [
+              Locale('en'),
+              Locale('fr'),
+              Locale('es'),
+              Locale('de'),
+              Locale('ar'),
+            ],
+            home: const AuthGateWrapper(),
+            debugShowCheckedModeBanner: false,
+          );
+        },
       ),
     );
+  }
+}
+
+class AuthGateWrapper extends StatefulWidget {
+  const AuthGateWrapper({super.key});
+
+  @override
+  State<AuthGateWrapper> createState() => _AuthGateWrapperState();
+}
+
+class _AuthGateWrapperState extends State<AuthGateWrapper> {
+  @override
+  void initState() {
+    super.initState();
+    _initializeLanguage();
+  }
+
+  Future<void> _initializeLanguage() async {
+    final languageProvider = Provider.of<LanguageProvider>(context, listen: false);
+    await languageProvider.initialize();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const AuthGate();
   }
 }

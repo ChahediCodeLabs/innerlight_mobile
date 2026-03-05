@@ -228,6 +228,36 @@ class FirestoreService {
     }
   }
 
+  Future<void> saveDailyHabitTracker(String uid, dynamic habitTracker) async {
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      final trackersRef = userRef.collection('habit_trackers');
+      
+      print('  → Saving habit tracker for user $uid');
+      final trackerMap = habitTracker.toMap();
+      await trackersRef.doc(habitTracker.id).set(trackerMap);
+      print('  ✓ Habit tracker saved: ${habitTracker.id}');
+    } catch (e) {
+      print('  ✗ Error saving habit tracker: $e');
+      rethrow;
+    }
+  }
+
+  Future<List<dynamic>> getHabitTrackers(String uid) async {
+    try {
+      final snapshot = await _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('habit_trackers')
+          .orderBy('createdAt', descending: true)
+          .get();
+      return snapshot.docs.map((doc) => doc.data()).toList();
+    } catch (e) {
+      print('Error fetching habit trackers: $e');
+      return [];
+    }
+  }
+
   Future<Map<String, dynamic>?> getLatestSession(String uid, String type) async {
     try {
       // Simplified query to avoid composite index requirement

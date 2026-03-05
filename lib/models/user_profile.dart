@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class UserProfile {
   final String uid;
   final String email;
+  final String? displayName;
   final String timezone;
   int currentStreak;
   DateTime lastActiveDate;
@@ -20,6 +21,7 @@ class UserProfile {
   UserProfile({
     required this.uid,
     required this.email,
+    this.displayName,
     required this.timezone,
     required this.currentStreak,
     required this.lastActiveDate,
@@ -66,6 +68,7 @@ class UserProfile {
     return {
       'uid': uid,
       'email': email,
+      'displayName': displayName,
       'timezone': timezone,
       'currentStreak': currentStreak,
       'lastActiveDate': lastActiveDate.toIso8601String(),
@@ -86,6 +89,7 @@ class UserProfile {
     return UserProfile(
       uid: map['uid'] ?? '',
       email: map['email'] ?? '',
+      displayName: map['displayName'],
       timezone: map['timezone'] ?? 'UTC',
       currentStreak: map['currentStreak']?.toInt() ?? 0,
       lastActiveDate: _parseDateTime(map['lastActiveDate'], DateTime.now())!,
@@ -108,6 +112,7 @@ class UserProfile {
   UserProfile copyWith({
     String? uid,
     String? email,
+    String? displayName,
     String? timezone,
     int? currentStreak,
     DateTime? lastActiveDate,
@@ -125,6 +130,7 @@ class UserProfile {
     return UserProfile(
       uid: uid ?? this.uid,
       email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
       timezone: timezone ?? this.timezone,
       currentStreak: currentStreak ?? this.currentStreak,
       lastActiveDate: lastActiveDate ?? this.lastActiveDate,

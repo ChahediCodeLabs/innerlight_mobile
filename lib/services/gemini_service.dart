@@ -10,6 +10,125 @@ class GeminiService {
     apiKey: _apiKey,
   );
 
+  /// Analyze personality test results and generate daily habit tracker
+  Future<Map<String, dynamic>> analyzePersonalitySession({
+    required String mbtiType,
+    required Map<String, dynamic> bigFive,
+    required Map<String, dynamic> hexaco,
+  }) async {
+    final prompt = '''
+      Context: You are "InnerLight", a world-class psychologist and habit coach.
+      User Personality Profile:
+      - MBTI Type: $mbtiType
+      - Big Five Dimensions: O=${bigFive['O']}, C=${bigFive['C']}, E=${bigFive['E']}, A=${bigFive['A']}, N=${bigFive['N']}
+      - HEXACO Dimensions: H=${hexaco['H']}, E=${hexaco['E']}, X=${hexaco['X']}, A=${hexaco['A']}, C=${hexaco['C']}, O=${hexaco['O']}
+      
+      Task: Generate a personalized daily habit tracker for this personality type. Return a JSON response with:
+      1. "daily_habits": An array of 5-7 daily habits tailored to develop their personality strengths and address growth areas.
+      Each habit must have:
+         - "id": unique identifier
+         - "title": short, motivating habit name (max 50 chars)
+         - "description": detailed explanation (max 200 chars)
+         - "tags": array of relevant tags
+      
+      Format (Strict JSON):
+      {
+        "daily_habits": [
+          {"id": "habit_1", "title": "...", "description": "...", "tags": [...]},
+          ...
+        ]
+      }
+    ''';
+
+    try {
+      final content = [Content.text(prompt)];
+      final response = await _model.generateContent(content);
+      final text = response.text;
+      
+      if (text == null) throw Exception("Empty AI response");
+
+      final jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+      return jsonDecode(jsonStr);
+    } catch (e) {
+      print("Error calling Gemini for personality habits: $e");
+      return {
+        "daily_habits": [
+          {
+            "id": "default_1",
+            "title": "Mindful Reflection",
+            "description": "Spend 5 minutes reflecting on your thoughts and emotions.",
+            "tags": ["mindfulness", "reflection"]
+          },
+          {
+            "id": "default_2",
+            "title": "Social Connection",
+            "description": "Reach out to someone meaningful in your life.",
+            "tags": ["social", "connection"]
+          },
+        ]
+      };
+    }
+  }
+
+  /// Analyze intelligence test results and generate daily habit tracker
+  Future<Map<String, dynamic>> analyzeIntelligenceSession({
+    required double iqEstimate,
+    required Map<String, dynamic> gameResults,
+  }) async {
+    final prompt = '''
+      Context: You are "InnerLight", a cognitive science expert and brain training coach.
+      User Performance Profile:
+      - Estimated IQ: $iqEstimate
+      - Game Results: $gameResults
+      
+      Task: Generate a personalized daily habit tracker for cognitive improvement. Return a JSON response with:
+      1. "daily_habits": An array of 5-7 daily habits tailored to enhance cognitive abilities, concentration, and fluid intelligence.
+      Each habit must have:
+         - "id": unique identifier
+         - "title": short, motivating habit name (max 50 chars)
+         - "description": detailed explanation (max 200 chars)
+         - "tags": array of relevant tags
+      
+      Format (Strict JSON):
+      {
+        "daily_habits": [
+          {"id": "habit_1", "title": "...", "description": "...", "tags": [...]},
+          ...
+        ]
+      }
+    ''';
+
+    try {
+      final content = [Content.text(prompt)];
+      final response = await _model.generateContent(content);
+      final text = response.text;
+      
+      if (text == null) throw Exception("Empty AI response");
+
+      final jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+      return jsonDecode(jsonStr);
+    } catch (e) {
+      print("Error calling Gemini for intelligence habits: $e");
+      return {
+        "daily_habits": [
+          {
+            "id": "default_1",
+            "title": "Brain Training Game",
+            "description": "Play a cognitive game for 10 minutes to enhance mental agility.",
+            "tags": ["cognitive", "game"]
+          },
+          {
+            "id": "default_2",
+            "title": "Memory Exercise",
+            "description": "Practice memory techniques like the method of loci.",
+            "tags": ["memory", "concentration"]
+          },
+        ]
+      };
+    }
+  }
+
+  /// Legacy method for backward compatibility
   Future<Map<String, dynamic>> analyzeSession({
     required String type,
     required Map<String, dynamic> testResults,
@@ -83,7 +202,6 @@ class GeminiService {
       
       if (text == null) throw Exception("Empty AI response");
 
-      // Clean markdown and parse
       final jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
       return jsonDecode(jsonStr);
     } catch (e) {

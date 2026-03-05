@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/personality_test.dart';
 import '../models/user_profile.dart';
+import '../models/daily_habit_tracker.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
+import '../services/gemini_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glowing_button.dart';
@@ -14,7 +16,7 @@ import '../l10n/app_localizations.dart';
 
 class PersonalityTestScreen extends StatefulWidget {
   final List<dynamic>? aiQuestions;
-  final UserProfile? userProfile; // Added UserProfile parameter
+  final UserProfile? userProfile;
   const PersonalityTestScreen({super.key, this.aiQuestions, this.userProfile});
 
   @override
@@ -25,8 +27,9 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
   final PageController _pageController = PageController();
   final Map<int, String> _answers = {};
   int _currentQuestion = 0;
-  late final List<String?> _selectedAnswers; // This list stores selectedOptionKey for each question in _questions
-  late List<PersonalityQuestion> _questions; // Renamed from _allQuestions
+  late final List<String?> _selectedAnswers;
+  late List<PersonalityQuestion> _questions;
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -38,18 +41,17 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
     if (widget.aiQuestions != null && widget.aiQuestions!.isNotEmpty) {
       _questions = widget.aiQuestions!.map((q) => PersonalityQuestion.fromJson(q)).toList();
     } else {
-      // Pick 5 arbitrary questions not used recently
+      // Pick 20 arbitrary questions not used recently
       final usedIds = widget.userProfile?.usedPersonalityQuestionIds ?? [];
-      final hundredQuestions = PersonalityTest.questions; // Use the static list from PersonalityTest
+      final hundredQuestions = PersonalityTest.questions;
       
       final totalPool = hundredQuestions.where((q) => !usedIds.contains(q.id)).toList();
-      
       final pool = totalPool.isNotEmpty ? totalPool : hundredQuestions;
       final random = math.Random();
       final selected = <PersonalityQuestion>[];
       final tempPool = List<PersonalityQuestion>.from(pool);
       
-      for (int i = 0; i < 5 && tempPool.isNotEmpty; i++) {
+      for (int i = 0; i < 20 && tempPool.isNotEmpty; i++) {
         final index = random.nextInt(tempPool.length);
         selected.add(tempPool.removeAt(index));
       }
@@ -57,6 +59,14 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
     }
     _selectedAnswers = List<String?>.filled(_questions.length, null, growable: false);
   }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final questions = _questions;
     
@@ -117,12 +127,12 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                physics: const NeverScrollableScrollPhysics(), // Force using buttons
+                physics: const NeverScrollableScrollPhysics(),
                 onPageChanged: (index) => setState(() => _currentQuestion = index),
                 itemCount: _questions.length,
                 itemBuilder: (context, index) {
                   final locale = Localizations.localeOf(context).languageCode;
-                  final question = _questions[index]; // Use _questions here
+                  final question = _questions[index];
                   final localizedText = question.getQuestion(locale);
                   final localizedOptions = question.getOptions(locale);
 
@@ -186,6 +196,7 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
                       text: _currentQuestion == _questions.length - 1 
                         ? AppLocalizations.of(context)!.finish 
                         : AppLocalizations.of(context)!.next,
+                      isLoading: _isLoading,
                       onPressed: _selectedAnswers[_currentQuestion] != null
                           ? () {
                               if (_currentQuestion < _questions.length - 1) {
@@ -197,7 +208,7 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
                                 _submitAnswers();
                               }
                             }
-                          : () {}, // Do nothing if null
+                          : () {},
                     ),
                   ),
                 ],
@@ -210,9 +221,9 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
   }
 
   Widget _buildOptionButton(PersonalityQuestion question, int optionIndex, int qIndex, String optionText) {
-    final optionKey = optionIndex.toString(); // Use '0', '1', '2', '3'
+    final optionKey = optionIndex.toString();
     final isSelected = _selectedAnswers[qIndex] == optionKey;
-    final optionLetter = String.fromCharCode(65 + optionIndex); // Still show A, B, C, D
+    final optionLetter = String.fromCharCode(65 + optionIndex);
     
     return InkWell(
       onTap: () {
@@ -269,20 +280,63 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
     );
   }
 
-  void _submitAnswers() {
-    final result = PersonalityTest.calculateResult(_answers, _questions);
-    
-    if (mounted) {
-      final authService = Provider.of<AuthService>(context, listen: false);
-      if (authService.currentUser != null) {
-        final firestoreService = Provider.of<FirestoreService>(context, listen: false);
-        final uid = authService.currentUser!.uid;
-        
-        // Prepare results for storage
-        final Map<String, dynamic> testResults = result.toMap();
-        
-        // Save to history and update profile (Gemini is called inside)
-        firestoreService.saveDailySessionWithResults(uid, 'personality', result.overallScore, testResults).then((sessionId) {
+  Future<void> _submitAnswers() async {
+    setState(() => _isLoading = true);
+
+    try {
+      final result = PersonalityTest.calculateResult(_answers, _questions);
+      
+      if (mounted) {
+        final authService = Provider.of<AuthService>(context, listen: false);
+        if (authService.currentUser != null) {
+          final firestoreService = Provider.of<FirestoreService>(context, listen: false);
+          final geminiService = GeminiService();
+          final uid = authService.currentUser!.uid;
+          
+          // Prepare results for storage
+          final Map<String, dynamic> testResults = result.toMap();
+          
+          // Save initial session to history
+          final sessionId = await firestoreService.saveDailySessionWithResults(
+            uid,
+            'personality',
+            result.overallScore,
+            testResults,
+          );
+
+          // Call Gemini API to get habit tracker
+          final geminiResponse = await geminiService.analyzePersonalitySession(
+            mbtiType: testResults['mbti']['type'] ?? 'UNKNOWN',
+            bigFive: testResults['bigFive']['dimensions'] ?? {},
+            hexaco: testResults['hexaco'] ?? {},
+          );
+
+          // Extract habits from Gemini response
+          final habitsData = geminiResponse['daily_habits'] as List<dynamic>? ?? [];
+          final habits = habitsData.map((h) {
+            final habitMap = h as Map<String, dynamic>;
+            return DailyHabit(
+              id: habitMap['id'] ?? '',
+              title: habitMap['title'] ?? '',
+              description: habitMap['description'] ?? '',
+              category: 'personality',
+              tags: List<String>.from(habitMap['tags'] ?? []),
+              createdAt: DateTime.now(),
+            );
+          }).toList();
+
+          // Create and save habit tracker
+          final habitTracker = DailyHabitTracker(
+            id: 'tracker_${DateTime.now().millisecondsSinceEpoch}',
+            uid: uid,
+            type: 'personality',
+            createdAt: DateTime.now(),
+            habits: habits,
+            sourceTestSessionId: sessionId,
+          );
+
+          await firestoreService.saveDailyHabitTracker(uid, habitTracker);
+
           if (mounted) {
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(
@@ -294,7 +348,18 @@ class _PersonalityTestScreenState extends State<PersonalityTestScreen> {
               ),
             );
           }
-        });
+        }
+      }
+    } catch (e) {
+      print('Error submitting personality test: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        setState(() => _isLoading = false);
       }
     }
   }

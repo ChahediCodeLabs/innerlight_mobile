@@ -12,6 +12,9 @@ import 'game_selection_screen.dart';
 import 'mbti_results_screen.dart';
 import 'iq_results_screen.dart';
 import '../l10n/app_localizations.dart';
+import '../providers/language_provider.dart';
+import '../widgets/language_settings_modal.dart';
+import 'daily_habits_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -305,6 +308,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   actions: [
                     IconButton(
+                      icon: const Icon(Icons.language_rounded, color: Colors.white70),
+                      onPressed: () => showDialog(
+                        context: context,
+                        builder: (context) => const LanguageSettingsModal(),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.white70),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const DailyHabitsScreen()),
+                      ),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.logout_rounded, color: Colors.white70),
                       onPressed: () => authService.signOut(),
                     ),
@@ -317,11 +334,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     delegate: SliverChildListDelegate([
                       const SizedBox(height: 8),
                       Text(
-                        'Universal Profile',
+                        'Welcome back',
                         style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 14, fontWeight: FontWeight.w500),
                       ),
                       Text(
-                        userProfile.email.split('@')[0].toUpperCase(),
+                        userProfile.displayName ?? userProfile.email.split('@')[0].toUpperCase(),
                         style: GoogleFonts.outfit(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1),
                       ),
                       const SizedBox(height: 32),

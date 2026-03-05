@@ -18,13 +18,19 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  final _displayNameController = TextEditingController();
   bool _isSignUp = false;
   bool _isLoading = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    _displayNameController.dispose();
     super.dispose();
   }
 
@@ -38,14 +44,20 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       if (_isSignUp) {
         final email = _emailController.text.trim();
-        print('DEBUG: [LoginScreen] Starting Sign Up for $email');
+        final password = _passwordController.text;
+        final confirmPassword = _confirmPasswordController.text;
+        final displayName = _displayNameController.text.trim();
+        
+        print('DEBUG: [LoginScreen] Starting Sign Up for $email with display name: $displayName');
         
         // 1. Capture services BEFORE potential unmount
         final firestoreService = Provider.of<FirestoreService>(context, listen: false);
         
         final userCredential = await authService.signUpWithEmailAndPassword(
-          email,
-          _passwordController.text,
+          email: email,
+          password: password,
+          confirmPassword: confirmPassword,
+          displayName: displayName,
         );
         final uid = userCredential.user?.uid;
         print('DEBUG: [LoginScreen] Auth successful. UID: $uid');
@@ -59,6 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
             UserProfile(
               uid: uid,
               email: userCredential.user!.email ?? email,
+              displayName: displayName,
               timezone: DateTime.now().timeZoneName,
               currentStreak: 0,
               lastActiveDate: DateTime.now(),
@@ -93,6 +106,74 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() => _isLoading = true);
+
+    final authService = Provider.of<AuthService>(context, listen: false);
+    final firestoreService = Provider.of<FirestoreService>(context, listen: false);
+
+    try {
+      final userCredential = await authService.signInWithGoogle();
+      
+      if (userCredential != null) {
+        final uid = userCredential.user?.uid;
+        final email = userCredential.user?.email ?? '';
+        final displayName = userCredential.user?.displayName ?? 'User';
+        
+        print('DEBUG: [LoginScreen] Google Sign-In successful. UID: $uid');
+        
+        // Check if user profile exists
+        final existingProfile = await firestoreService.getLatestSession(uid!, 'personality');
+        
+        if (existingProfile == null) {
+          // Create new user profile for first-time Google Sign-In
+          print('DEBUG: [LoginScreen] Creating new profile for Google Sign-In user');
+          await firestoreService.createUserProfile(
+            UserProfile(
+              uid: uid,
+              email: email,
+              displayName: displayName,
+              timezone: DateTime.now().timeZoneName,
+              currentStreak: 0,
+              lastActiveDate: DateTime.now(),
+              personalityIndex: 0.0,
+              intelligenceIndex: 0.0,
+              concentrationIndex: 0.0,
+              personalityWeights: const {},
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Google Sign-In failed: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  void _toggleSignUpMode() {
+    setState(() {
+      _isSignUp = !_isSignUp;
+      // Clear form fields when toggling
+      _emailController.clear();
+      _passwordController.clear();
+      _confirmPasswordController.clear();
+      _displayNameController.clear();
+    });
   }
 
   @override
@@ -207,6 +288,22 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 24),
                             
+                            // Display Name Field (Sign Up only)
+                            if (_isSignUp)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: _buildTextField(
+                                  controller: _displayNameController,
+                                  label: 'Display Name',
+                                  icon: Icons.person_outline_rounded,
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) return 'Enter your display name';
+                                    if (value.trim().length < 2) return 'Name must be at least 2 characters';
+                                    return null;
+                                  },
+                                ),
+                              ),
+                            
                             // Email Field
                             _buildTextField(
                               controller: _emailController,
@@ -214,7 +311,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               icon: Icons.alternate_email_rounded,
                               validator: (value) {
                                 if (value == null || value.isEmpty) return 'Enter your email';
-                                if (!value.contains('@')) return 'Invalid email';
+                                if (!AuthService.isValidEmail(value)) return 'Invalid email format';
                                 return null;
                               },
                             ),
@@ -225,13 +322,46 @@ class _LoginScreenState extends State<LoginScreen> {
                               controller: _passwordController,
                               label: 'Password',
                               icon: Icons.lock_outline_rounded,
-                              obscureText: true,
+                              obscureText: _obscurePassword,
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                                  color: AppTheme.mauveBright,
+                                ),
+                                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                              ),
                               validator: (value) {
                                 if (value == null || value.isEmpty) return 'Enter your password';
-                                if (value.length < 6) return 'Mini 6 chars';
+                                if (!AuthService.isValidPassword(value)) return 'Min 6 characters';
                                 return null;
                               },
                             ),
+                            const SizedBox(height: 16),
+                            
+                            // Confirm Password Field (Sign Up only)
+                            if (_isSignUp)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: _buildTextField(
+                                  controller: _confirmPasswordController,
+                                  label: 'Confirm Password',
+                                  icon: Icons.lock_outline_rounded,
+                                  obscureText: _obscureConfirmPassword,
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscureConfirmPassword ? Icons.visibility_off : Icons.visibility,
+                                      color: AppTheme.mauveBright,
+                                    ),
+                                    onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
+                                  ),
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) return 'Confirm your password';
+                                    if (value != _passwordController.text) return 'Passwords do not match';
+                                    return null;
+                                  },
+                                ),
+                              ),
+                            
                             const SizedBox(height: 32),
                             
                             // Submit Button
@@ -243,9 +373,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             
                             const SizedBox(height: 20),
                             
+                            // Google Sign-In Button (Sign In only)
+                            if (!_isSignUp)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: GlowingButton(
+                                  text: 'SIGN IN WITH GOOGLE',
+                                  isLoading: _isLoading,
+                                  onPressed: _signInWithGoogle,
+                                ),
+                              ),
+                            
                             // Toggle Auth Mode
                             TextButton(
-                              onPressed: () => setState(() => _isSignUp = !_isSignUp),
+                              onPressed: _toggleSignUpMode,
                               child: Text(
                                 _isSignUp ? 'Already joined? Sign In' : 'New here? Join us',
                                 style: const TextStyle(
@@ -273,6 +414,7 @@ class _LoginScreenState extends State<LoginScreen> {
     required String label,
     required IconData icon,
     bool obscureText = false,
+    Widget? suffixIcon,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
@@ -283,6 +425,7 @@ class _LoginScreenState extends State<LoginScreen> {
         labelText: label,
         labelStyle: TextStyle(color: Colors.white.withOpacity(0.6)),
         prefixIcon: Icon(icon, color: AppTheme.mauveBright, size: 22),
+        suffixIcon: suffixIcon,
         filled: true,
         fillColor: Colors.white.withOpacity(0.05),
         contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),

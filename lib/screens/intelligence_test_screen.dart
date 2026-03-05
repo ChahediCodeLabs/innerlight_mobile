@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:provider/provider.dart';
 import '../models/intelligence_test.dart';
+import '../models/daily_habit_tracker.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
+import '../services/gemini_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glowing_button.dart';
@@ -14,25 +16,30 @@ import 'loading_results_screen.dart';
 import '../l10n/app_localizations.dart';
 
 class IntelligenceTestScreen extends StatefulWidget {
-  final int? initialGame;
-  const IntelligenceTestScreen({super.key, this.initialGame});
+  const IntelligenceTestScreen({super.key});
 
   @override
   State<IntelligenceTestScreen> createState() => _IntelligenceTestScreenState();
 }
 
 class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
-  late int _selectedGameIndex;
+  int _currentGameIndex = 0; // 0: Raven, 1: Fluid, 2: Digit, 3: N-Back
   int _roundCount = 0;
-  final int _maxRounds = 5;
+  final int _maxRoundsPerGame = 3;
   double _totalScore = 0;
-  final Map<String, dynamic> _gameResults = {};
+  final Map<String, dynamic> _gameResults = {
+    'raven': [],
+    'fluid': [],
+    'digit': [],
+    'nback': [],
+  };
   final List<String> _gameTypeKeys = ['raven', 'fluid', 'digit', 'nback'];
+  bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedGameIndex = widget.initialGame ?? math.Random().nextInt(4);
+    _currentGameIndex = 0;
   }
 
   String _getGameName(BuildContext context, int index) {
@@ -44,6 +51,14 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
       case 3: return l10n.gameNBack;
       default: return '';
     }
+  }
+
+  int _getTotalProgress() {
+    return _currentGameIndex * _maxRoundsPerGame + _roundCount;
+  }
+
+  int _getTotalSteps() {
+    return 4 * _maxRoundsPerGame;
   }
 
   @override
@@ -75,7 +90,7 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        l10n.dailyChallenge.toUpperCase(),
+                        '${_getGameName(context, _currentGameIndex)} - ${_roundCount + 1}/$_maxRoundsPerGame',
                         style: const TextStyle(
                           color: AppTheme.accentCyan,
                           fontSize: 12,
@@ -84,7 +99,7 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
                         ),
                       ),
                       Text(
-                        _getGameName(context, _selectedGameIndex),
+                        '${((_getTotalProgress() / _getTotalSteps()) * 100).toInt()}%',
                         style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                     ],
@@ -93,7 +108,7 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: LinearProgressIndicator(
-                      value: 1.0,
+                      value: _getTotalProgress() / _getTotalSteps(),
                       minHeight: 8,
                       backgroundColor: Colors.white.withOpacity(0.05),
                       valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.mauveBright),
@@ -105,7 +120,11 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
             
             // Game Area
             Expanded(
-              child: _buildGameWidget(_selectedGameIndex),
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppTheme.mauveBright),
+                    )
+                  : _buildGameWidget(_currentGameIndex),
             ),
           ],
         ),
@@ -114,7 +133,6 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
   }
 
   Widget _buildGameWidget(int index) {
-    // Generate a unique key for each round to force rebuild with new random parameters
     final roundKey = ValueKey('game_${index}_round_$_roundCount');
     
     switch (index) {
@@ -124,10 +142,9 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
           onComplete: _handleRoundComplete,
         );
       case 1:
-        // Use FluidDynamicsGame if it exists, otherwise NBack
         return FluidGame(
-           key: roundKey,
-           onComplete: _handleRoundComplete,
+          key: roundKey,
+          onComplete: _handleRoundComplete,
         );
       case 2:
         return DigitSpanGame(
@@ -147,64 +164,125 @@ class _IntelligenceTestScreenState extends State<IntelligenceTestScreen> {
   void _handleRoundComplete(double score) {
     setState(() {
       _totalScore += score;
+      (_gameResults[_gameTypeKeys[_currentGameIndex]] as List<dynamic>).add(score);
       _roundCount++;
       
-      if (_roundCount >= _maxRounds) {
-        _onAllRoundsFinished();
+      if (_roundCount >= _maxRoundsPerGame) {
+        // Move to next game
+        _roundCount = 0;
+        _currentGameIndex++;
+        
+        if (_currentGameIndex >= 4) {
+          // All games completed
+          _onAllGamesFinished();
+        }
       }
     });
   }
 
-  void _onAllRoundsFinished() async {
-    final averageScore = _totalScore / _maxRounds;
-    _gameResults[_gameTypeKeys[_selectedGameIndex]] = averageScore;
-    _submitAllResults();
-  }
+  Future<void> _onAllGamesFinished() async {
+    setState(() => _isLoading = true);
 
-  void _completeAndSubmit(String gameType, double score) {
-    _gameResults[gameType] = score;
-    _submitAllResults();
-  }
+    try {
+      // Calculate averages for each game
+      final gameAverages = <String, double>{};
+      for (final key in _gameTypeKeys) {
+        final scores = _gameResults[key] as List<dynamic>;
+        if (scores.isNotEmpty) {
+          gameAverages[key] = scores.fold<double>(0, (sum, score) => sum + (score as num).toDouble()) / scores.length;
+        }
+      }
 
-  void _submitAllResults() {
-    final result = IntelligenceTest.calculateResults(_gameResults);
-    if (mounted) {
-      final authService = Provider.of<AuthService>(context, listen: false);
-      if (authService.currentUser != null) {
-        final firestoreService = Provider.of<FirestoreService>(context, listen: false);
-        final uid = authService.currentUser!.uid;
-        
-        // Prepare detailed results for storage
-        final testResults = {
-          'gameResults': _gameResults,
-          'iqEstimate': result.iqEstimate,
-          'intelligenceIndex': result.intelligenceIndex,
-          'concentrationIndex': result.concentrationIndex,
-          'subScores': result.subScores,
-          'overallScore': result.overallScore,
-        };
-        
-        // Save to history and update profile summary
-        firestoreService.saveDailySessionWithResults(uid, 'intelligence', result.iqEstimate, testResults).then((sessionId) {
-          firestoreService.updateUserProfileFields(uid, {
+      final result = IntelligenceTest.calculateResults(gameAverages);
+      
+      if (mounted) {
+        final authService = Provider.of<AuthService>(context, listen: false);
+        if (authService.currentUser != null) {
+          final firestoreService = Provider.of<FirestoreService>(context, listen: false);
+          final geminiService = GeminiService();
+          final uid = authService.currentUser!.uid;
+          
+          // Prepare detailed results for storage
+          final testResults = {
+            'gameResults': gameAverages,
+            'iqEstimate': result.iqEstimate,
+            'intelligenceIndex': result.intelligenceIndex,
+            'concentrationIndex': result.concentrationIndex,
+            'subScores': result.subScores,
+            'overallScore': result.overallScore,
+          };
+          
+          // Save to history
+          final sessionId = await firestoreService.saveDailySessionWithResults(
+            uid,
+            'intelligence',
+            result.iqEstimate,
+            testResults,
+          );
+
+          // Call Gemini API to get habit tracker
+          final geminiResponse = await geminiService.analyzeIntelligenceSession(
+            iqEstimate: result.iqEstimate,
+            gameResults: gameAverages,
+          );
+
+          // Extract habits from Gemini response
+          final habitsData = geminiResponse['daily_habits'] as List<dynamic>? ?? [];
+          final habits = habitsData.map((h) {
+            final habitMap = h as Map<String, dynamic>;
+            return DailyHabit(
+              id: habitMap['id'] ?? '',
+              title: habitMap['title'] ?? '',
+              description: habitMap['description'] ?? '',
+              category: 'intelligence',
+              tags: List<String>.from(habitMap['tags'] ?? []),
+              createdAt: DateTime.now(),
+            );
+          }).toList();
+
+          // Create and save habit tracker
+          final habitTracker = DailyHabitTracker(
+            id: 'tracker_${DateTime.now().millisecondsSinceEpoch}',
+            uid: uid,
+            type: 'intelligence',
+            createdAt: DateTime.now(),
+            habits: habits,
+            sourceTestSessionId: sessionId,
+          );
+
+          await firestoreService.saveDailyHabitTracker(uid, habitTracker);
+
+          // Update user profile
+          await firestoreService.updateUserProfileFields(uid, {
             'latestIqScore': result.iqEstimate,
             'intelligenceIndex': result.intelligenceIndex,
             'concentrationIndex': result.concentrationIndex,
             'lastActiveDate': DateTime.now().toIso8601String(),
-          }).then((_) {
-            if (mounted) {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(
-                  builder: (context) => LoadingResultsScreen(
-                    testType: 'intelligence',
-                    sessionId: sessionId,
-                    uid: uid,
-                  ),
-                ),
-              );
-            }
           });
-        });
+
+          if (mounted) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (context) => LoadingResultsScreen(
+                  testType: 'intelligence',
+                  sessionId: sessionId,
+                  uid: uid,
+                ),
+              ),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      print('Error submitting intelligence test: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        setState(() => _isLoading = false);
       }
     }
   }
@@ -227,7 +305,13 @@ class _FluidGameState extends State<FluidGame> {
   @override
   Widget build(BuildContext context) {
     final items = IntelligenceTest.fluidItems;
-    if (_currentItem >= items.length) return const Center(child: CircularProgressIndicator(color: AppTheme.mauveBright));
+    if (_currentItem >= items.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final score = (_correctAnswers / items.length) * 100;
+        widget.onComplete(score);
+      });
+      return const Center(child: CircularProgressIndicator(color: AppTheme.mauveBright));
+    }
     final item = items[_currentItem];
 
     return SingleChildScrollView(
@@ -248,65 +332,67 @@ class _FluidGameState extends State<FluidGame> {
                   item.question,
                   style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold, height: 1.4),
                 ),
-                const SizedBox(height: 32),
-                ...List.generate(item.options.length, (index) => _buildOption(item.options[index])),
+                const SizedBox(height: 24),
+                ...List.generate(
+                  item.options.length,
+                  (index) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12.0),
+                    child: _buildOptionButton(item.options[index], index.toString()),
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 48),
-          if (_selectedOption != null)
-            GlowingButton(
-              text: 'CONFIRMER',
-              onPressed: () {
-                if (_selectedOption == item.correctAnswer) _correctAnswers++;
-                setState(() {
-                  _currentItem++;
-                  _selectedOption = null;
-                });
-                if (_currentItem >= items.length) {
-                  final finalScore = (_correctAnswers / items.length) * 100;
-                  print('DEBUG: Fluid Game Complete. Score: $_correctAnswers/${items.length} ($finalScore%)');
-                  widget.onComplete(finalScore);
-                }
-              },
-            ),
+          const SizedBox(height: 24),
+          GlowingButton(
+            text: 'NEXT',
+            onPressed: _selectedOption != null ? _handleAnswer : () {},
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildOption(String option) {
-    bool isSelected = _selectedOption == option;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12.0),
-      child: InkWell(
-        onTap: () => setState(() => _selectedOption = option),
-        borderRadius: BorderRadius.circular(16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-          decoration: BoxDecoration(
-            color: isSelected ? AppTheme.mauveBright.withOpacity(0.15) : Colors.white.withOpacity(0.05),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isSelected ? AppTheme.mauveBright : Colors.white12, width: 2),
+  Widget _buildOptionButton(String option, String key) {
+    final isSelected = _selectedOption == key;
+    return InkWell(
+      onTap: () => setState(() => _selectedOption = key),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.mauveBright.withOpacity(0.15) : Colors.white.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? AppTheme.mauveBright : Colors.white.withOpacity(0.1),
+            width: 2,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  option,
-                  style: TextStyle(color: isSelected ? Colors.white : Colors.white70, fontSize: 15),
-                ),
-              ),
-              if (isSelected) const Icon(Icons.check_circle_rounded, color: AppTheme.mauveBright, size: 20),
-            ],
+        ),
+        child: Text(
+          option,
+          style: TextStyle(
+            color: isSelected ? Colors.white : Colors.white70,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           ),
         ),
       ),
     );
   }
+
+  void _handleAnswer() {
+    final items = IntelligenceTest.fluidItems;
+    final item = items[_currentItem];
+    if (_selectedOption == item.correctAnswer.toString()) {
+      _correctAnswers++;
+    }
+    setState(() {
+      _currentItem++;
+      _selectedOption = null;
+    });
+  }
 }
 
+// Digit Span Game
 class DigitSpanGame extends StatefulWidget {
   final Function(double) onComplete;
   const DigitSpanGame({super.key, required this.onComplete});
@@ -316,29 +402,78 @@ class DigitSpanGame extends StatefulWidget {
 }
 
 class _DigitSpanGameState extends State<DigitSpanGame> {
-  int _currentLevel = 0;
-  int _correctAnswers = 0;
-  int _roundCount = 0;
-  final int _maxRounds = 5;
-  bool _showingDigits = false;
-  final List<String> _userInput = [];
+  late List<int> _sequence;
+  int _currentIndex = 0;
+  bool _isPlayingSequence = false;
+  int _correctSequences = 0;
+  int _level = 3;
+  final int _maxLevel = 9;
+  final int _attemptsPerLevel = 2;
+  int _currentAttempt = 0;
+  List<int> _userSequence = [];
 
-  void _startDisplay() {
-    setState(() {
-      _showingDigits = true;
-      _userInput.clear();
-    });
-    Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _showingDigits = false);
-    });
+  @override
+  void initState() {
+    super.initState();
+    _generateSequence();
+  }
+
+  void _generateSequence() {
+    final random = math.Random();
+    _sequence = List.generate(_level, (_) => random.nextInt(10));
+    _currentIndex = 0;
+    _userSequence = [];
+    _playSequence();
+  }
+
+  Future<void> _playSequence() async {
+    setState(() => _isPlayingSequence = true);
+    await Future.delayed(const Duration(seconds: 1));
+    
+    for (int i = 0; i < _sequence.length; i++) {
+      await Future.delayed(const Duration(milliseconds: 600));
+      // Visual feedback would go here
+    }
+    
+    setState(() => _isPlayingSequence = false);
+  }
+
+  void _onDigitTapped(int digit) {
+    if (_isPlayingSequence) return;
+    
+    _userSequence.add(digit);
+    
+    if (_userSequence.last != _sequence[_userSequence.length - 1]) {
+      // Wrong digit
+      _currentAttempt++;
+      if (_currentAttempt >= _attemptsPerLevel) {
+        _finishGame();
+      } else {
+        _userSequence = [];
+        _playSequence();
+      }
+    } else if (_userSequence.length == _sequence.length) {
+      // Correct sequence completed
+      _correctSequences++;
+      if (_level < _maxLevel) {
+        _level++;
+        _currentAttempt = 0;
+        _generateSequence();
+      } else {
+        _finishGame();
+      }
+    }
+    
+    setState(() {});
+  }
+
+  void _finishGame() {
+    final score = (_correctSequences / _maxLevel) * 100;
+    widget.onComplete(score);
   }
 
   @override
   Widget build(BuildContext context) {
-    final sequences = IntelligenceTest.digitSequences;
-    if (_currentLevel >= sequences.length) return const Center(child: CircularProgressIndicator(color: AppTheme.mauveBright));
-    final sequence = sequences[_currentLevel];
-
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -346,70 +481,55 @@ class _DigitSpanGameState extends State<DigitSpanGame> {
           GlassCard(
             padding: const EdgeInsets.all(32),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'MEMORY SPAN: ${sequence.type.toUpperCase()}',
-                  style: const TextStyle(color: AppTheme.accentCyan, fontWeight: FontWeight.bold, letterSpacing: 1.2, fontSize: 12),
+                const Text(
+                  'DIGIT SPAN TEST',
+                  style: TextStyle(color: AppTheme.accentCyan, fontWeight: FontWeight.bold, letterSpacing: 1.2, fontSize: 12),
                 ),
-                const SizedBox(height: 40),
-                if (_showingDigits)
-                  Text(
-                    sequence.digits,
-                    style: const TextStyle(fontSize: 64, fontWeight: FontWeight.bold, color: Colors.white, shadows: [Shadow(color: AppTheme.mauveBright, blurRadius: 20)]),
+                const SizedBox(height: 16),
+                Text(
+                  'Level: $_level / $_maxLevel',
+                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 24),
+                if (_isPlayingSequence)
+                  const Center(
+                    child: CircularProgressIndicator(color: AppTheme.mauveBright),
                   )
                 else
-                  Column(
-                    children: [
-                      const Text('Enter the digits in order', style: TextStyle(color: Colors.white70)),
-                      const SizedBox(height: 20),
-                      Text(
-                        _userInput.join(' '),
-                        style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: AppTheme.accentCyan),
-                      ),
-                      const SizedBox(height: 32),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 1.5, mainAxisSpacing: 10, crossAxisSpacing: 10),
-                        itemCount: 10,
-                        itemBuilder: (context, index) => _buildNumBtn(index.toString()),
-                      ),
-                      const SizedBox(height: 20),
-                      IconButton(onPressed: () => setState(() => _userInput.clear()), icon: const Icon(Icons.backspace_rounded, color: Colors.redAccent)),
-                    ],
+                  GridView.count(
+                    crossAxisCount: 3,
+                    shrinkWrap: true,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    children: List.generate(10, (index) {
+                      return InkWell(
+                        onTap: () => _onDigitTapped(index),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppTheme.mauveBright.withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppTheme.mauveBright),
+                          ),
+                          child: Center(
+                            child: Text(
+                              '$index',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 48),
-          if (!_showingDigits && _userInput.isEmpty)
-            GlowingButton(text: 'START', onPressed: _startDisplay)
-          else if (!_showingDigits && _userInput.isNotEmpty)
-            GlowingButton(text: 'SUBMIT', onPressed: () {
-              final correctAnswer = sequence.type == 'backward' ? sequence.digitList.reversed.join(' ') : sequence.digits;
-              if (_userInput.join(' ') == correctAnswer) _correctAnswers++;
-              setState(() {
-                _currentLevel++;
-                _userInput.clear();
-              });
-              if (_currentLevel >= sequences.length) {
-                final finalScore = (_correctAnswers / sequences.length) * 100;
-                print('DEBUG: DigitSpan Game Complete. Score: $_correctAnswers/${sequences.length} ($finalScore%)');
-                widget.onComplete(finalScore);
-              }
-            }),
         ],
-      ),
-    );
-  }
-
-  Widget _buildNumBtn(String val) {
-    return InkWell(
-      onTap: () => setState(() => _userInput.add(val)),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        decoration: BoxDecoration(color: Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-        child: Center(child: Text(val, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold))),
       ),
     );
   }
