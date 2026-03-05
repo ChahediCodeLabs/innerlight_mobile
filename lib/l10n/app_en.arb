@@ -1,0 +1,43 @@
+{
+  "@@locale": "en",
+  "appTitle": "InnerLight",
+  "@appTitle": {
+    "description": "The title of the application"
+  },
+  "personalityTest": "Personality Test",
+  "intelligenceTest": "Intelligence Test",
+  "gameRaven": "Raven's Matrices",
+  "gameFluid": "Fluid Intelligence",
+  "gameMemory": "Digit Span",
+  "gameNBack": "N-Back",
+  "intelligenceFocus": "Intelligence & Focus",
+  "discoverInnerArchetypes": "Discover your inner archetypes",
+  "trainCognitiveFaculties": "Train your cognitive faculties",
+  "lockedFor24h": "Locked for 24h",
+  "questionOf": "QUESTION {current} OF {total}",
+  "@questionOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "finish": "FINISH",
+  "next": "NEXT",
+  "confirm": "CONFIRM",
+  "start": "START",
+  "submit": "SUBMIT",
+  "dailyChallenge": "DAILY CHALLENGE",
+  "iqScore": "IQ SCORE",
+  "personalityIndex": "PERSONALITY INDEX",
+  "intelligenceIndex": "INTELLIGENCE INDEX",
+  "concentrationIndex": "CONCENTRATION INDEX",
+  "streak": "STREAK",
+  "days": "DAYS",
+  "newAssessmentPrompt": "Start your journey with a new assessment",
+  "analysisPending": "Analysis pending...",
+  "back": "Back"
+}

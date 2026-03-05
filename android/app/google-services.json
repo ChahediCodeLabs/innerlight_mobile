@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "825014275707",
+    "project_id": "innerlight-f5412",
+    "storage_bucket": "innerlight-f5412.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:825014275707:android:eaf7c2eef13217e5795cde",
+        "android_client_info": {
+          "package_name": "com.example.innerlight_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAWHYG5pizgUtqgd4tLutTc-u0QDiSS3CE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
