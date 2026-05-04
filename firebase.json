@@ -1,0 +1,41 @@
+{
+  "functions": [
+    {
+      "source": "cloud",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ],
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "innerlight-f5412",
+          "appId": "1:825014275707:android:eaf7c2eef13217e5795cde",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "innerlight-f5412",
+          "configurations": {
+            "android": "1:825014275707:android:eaf7c2eef13217e5795cde",
+            "ios": "1:825014275707:ios:9d3b0fb15c000212795cde",
+            "macos": "1:825014275707:ios:9d3b0fb15c000212795cde",
+            "web": "1:825014275707:web:dd1ed5cdc9c2aa1e795cde",
+            "windows": "1:825014275707:web:615008d905a32e59795cde"
+          }
+        }
+      }
+    }
+  }
+}

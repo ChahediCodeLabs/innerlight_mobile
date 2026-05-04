@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "825014275707",
+    "project_id": "innerlight-f5412",
+    "storage_bucket": "innerlight-f5412.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:825014275707:android:eaf7c2eef13217e5795cde",
+        "android_client_info": {
+          "package_name": "com.example.innerlight_mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "825014275707-sshlpo18g9l03hhvdh5gm8mmbugivtv8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.innerlight_mobile",
+            "certificate_hash": "e5068c3d3d4f263f0341450c29fdcc7ce87f718b"
+          }
+        },
+        {
+          "client_id": "825014275707-ou849m9qm0tlji0mgna0p99n3jvlbeqh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAWHYG5pizgUtqgd4tLutTc-u0QDiSS3CE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "825014275707-ou849m9qm0tlji0mgna0p99n3jvlbeqh.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "825014275707-sm5bk68rdvsl6uhpg8e8fsvr053oguin.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.innerlightMobile"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
